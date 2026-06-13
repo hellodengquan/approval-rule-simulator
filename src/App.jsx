@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import RuleEditor from './RuleEditor.jsx'
 import TestPanel from './TestPanel.jsx'
 import SimulationResult from './SimulationResult.jsx'
 import { runSimulation } from './ruleEngine'
-import { getDrafts, saveDraft, deleteDraft, loadDraft, updateDraft, formatTime } from './draftStorage'
+import { getDrafts, saveDraft, deleteDraft, loadDraft, updateDraft, formatTime, setDrafts as saveDraftsToStorage } from './draftStorage'
+import { moveRule, exportDraftsToJson, downloadJsonFile, validateImportData, prepareImportDrafts } from './utils'
 
 function createDefaultRule(index) {
   return {
@@ -52,6 +53,10 @@ export default function App() {
   const [showSaveModal, setShowSaveModal] = useState(false)
   const [draftName, setDraftName] = useState('')
   const [currentDraftId, setCurrentDraftId] = useState(null)
+  const [draggedIndex, setDraggedIndex] = useState(null)
+  const [dragOverIndex, setDragOverIndex] = useState(null)
+  const [importResult, setImportResult] = useState(null)
+  const fileInputRef = useRef(null)
 
   useEffect(() => {
     setDrafts(getDrafts())
@@ -74,6 +79,31 @@ export default function App() {
     if (rules.length <= 1) return
     setRules(rules.filter(r => r.id !== ruleId))
     setSimulationResult(null)
+  }
+
+  const handleDragStart = (index) => {
+    setDraggedIndex(index)
+  }
+
+  const handleDragOver = (index) => {
+    if (draggedIndex !== null && draggedIndex !== index) {
+      setDragOverIndex(index)
+    }
+  }
+
+  const handleDrop = (toIndex) => {
+    if (draggedIndex !== null && draggedIndex !== toIndex) {
+      const newRules = moveRule(rules, draggedIndex, toIndex)
+      setRules(newRules)
+      setSimulationResult(null)
+    }
+    setDraggedIndex(null)
+    setDragOverIndex(null)
+  }
+
+  const handleDragEnd = () => {
+    setDraggedIndex(null)
+    setDragOverIndex(null)
   }
 
   const handleTestDataChange = (data) => {
@@ -140,6 +170,58 @@ export default function App() {
     setSimulationResult(null)
   }
 
+  const handleExportDrafts = () => {
+    if (drafts.length === 0) {
+      alert('没有草稿可导出')
+      return
+    }
+    const jsonContent = exportDraftsToJson(drafts)
+    const filename = `approval-drafts-${Date.now()}.json`
+    downloadJsonFile(jsonContent, filename)
+  }
+
+  const handleImportClick = () => {
+    if (fileInputRef.current) {
+      fileInputRef.current.click()
+    }
+  }
+
+  const handleFileChange = (e) => {
+    const file = e.target.files[0]
+    if (!file) return
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      try {
+        const data = JSON.parse(event.target.result)
+        const validation = validateImportData(data)
+        if (!validation.valid) {
+          alert(`导入失败：${validation.error}`)
+          return
+        }
+
+        const currentDrafts = getDrafts()
+        const { imports, renamed } = prepareImportDrafts(data, currentDrafts)
+
+        const allDrafts = [...imports, ...currentDrafts]
+        saveDraftsToStorage(allDrafts)
+        setDrafts(allDrafts)
+
+        setImportResult({
+          total: imports.length,
+          renamed: renamed.length,
+          renamedItems: renamed,
+        })
+
+        setTimeout(() => setImportResult(null), 5000)
+      } catch (err) {
+        alert('导入失败：JSON格式错误')
+      }
+    }
+    reader.readAsText(file)
+    e.target.value = ''
+  }
+
   return (
     <div className="app">
       <header className="app-header">
@@ -164,20 +246,30 @@ export default function App() {
               <span className="icon"></span>
               规则配置
               <span style={{ marginLeft: '8px', color: '#909399', fontSize: '13px', fontWeight: 'normal' }}>
-                （按优先级顺序执行，先命中的规则生效）
+                （拖拽左侧 ⋮⋮ 调整顺序，按优先级顺序执行）
               </span>
             </div>
 
-            {rules.map((rule, idx) => (
-              <RuleEditor
-                key={rule.id}
-                rule={rule}
-                index={idx}
-                canRemove={rules.length > 1}
-                onUpdate={(updates) => updateRule(rule.id, updates)}
-                onRemove={() => removeRule(rule.id)}
-              />
-            ))}
+            <div onDragEnd={handleDragEnd}>
+              {rules.map((rule, idx) => (
+                <div
+                  key={rule.id}
+                  className={`${draggedIndex === idx ? 'dragging' : ''} ${dragOverIndex === idx ? 'drag-over' : ''}`}
+                >
+                  <RuleEditor
+                    rule={rule}
+                    index={idx}
+                    canRemove={rules.length > 1}
+                    draggable={true}
+                    onUpdate={(updates) => updateRule(rule.id, updates)}
+                    onRemove={() => removeRule(rule.id)}
+                    onDragStart={handleDragStart}
+                    onDragOver={handleDragOver}
+                    onDrop={handleDrop}
+                  />
+                </div>
+              ))}
+            </div>
 
             <button
               className="btn"
@@ -196,6 +288,46 @@ export default function App() {
                 （{drafts.length} 个）
               </span>
             </div>
+
+            <div className="draft-actions-row">
+              <button className="btn btn-sm" onClick={handleExportDrafts}>
+                ↓ 导出JSON
+              </button>
+              <button className="btn btn-sm" onClick={handleImportClick}>
+                ↑ 导入JSON
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json"
+                className="hidden-file-input"
+                onChange={handleFileChange}
+              />
+            </div>
+
+            {importResult && (
+              <div style={{
+                padding: '10px 12px',
+                background: '#f0f9eb',
+                border: '1px solid #e1f3d8',
+                borderRadius: '4px',
+                marginBottom: '12px',
+                fontSize: '13px',
+                color: '#67c23a',
+              }}>
+                成功导入 {importResult.total} 个草稿
+                {importResult.renamed > 0 && (
+                  <div style={{ marginTop: '6px', fontSize: '12px' }}>
+                    其中 {importResult.renamed} 个因名称冲突已自动重命名：
+                    <ul style={{ margin: '4px 0 0 20px' }}>
+                      {importResult.renamedItems.map((item, i) => (
+                        <li key={i}>{item.original} → {item.new}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
 
             {drafts.length === 0 ? (
               <div className="empty-tip">暂无草稿，点击「保存草稿」创建</div>

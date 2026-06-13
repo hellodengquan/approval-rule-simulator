@@ -642,3 +642,29 @@ body {
   border-radius: 4px;
   font-size: 13px;
 }
+
+.rule-section {
+  transition: all 0.2s;
+}
+
+.rule-section.dragging {
+  opacity: 0.4;
+}
+
+.rule-section.drag-over {
+  border-top: 3px solid #409eff;
+}
+
+.drag-handle:active {
+  cursor: grabbing !important;
+}
+
+.draft-actions-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.hidden-file-input {
+  display: none;
+}

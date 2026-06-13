@@ -59,3 +59,8 @@ export function formatTime(timestamp) {
   const pad = (n) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
+
+export function setDrafts(drafts) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(drafts))
+  return drafts
+}

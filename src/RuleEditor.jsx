@@ -2,7 +2,7 @@ import React from 'react'
 import ConditionGroup from './ConditionGroup.jsx'
 import { ACTION_TYPES, APPROVAL_LEVELS } from './constants'
 
-export default function RuleEditor({ rule, index, onUpdate, onRemove, canRemove }) {
+export default function RuleEditor({ rule, index, onUpdate, onRemove, canRemove, onDragStart, onDragOver, onDrop, draggable }) {
   const updateName = (name) => {
     onUpdate({ ...rule, name })
   }
@@ -63,16 +63,53 @@ export default function RuleEditor({ rule, index, onUpdate, onRemove, canRemove 
     onUpdate({ ...rule, conditionGroups: newGroups })
   }
 
+  const handleDragStart = (e) => {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', index.toString())
+    if (onDragStart) onDragStart(index)
+  }
+
+  const handleDragOver = (e) => {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    if (onDragOver) onDragOver(index)
+  }
+
+  const handleDrop = (e) => {
+    e.preventDefault()
+    if (onDrop) onDrop(index)
+  }
+
   return (
-    <div className="rule-section">
+    <div
+      className="rule-section"
+      draggable={draggable}
+      onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+    >
       <div className="rule-header">
-        <input
-          type="text"
-          className="rule-name-input"
-          placeholder={`规则 ${index + 1}：请输入规则名称`}
-          value={rule.name}
-          onChange={(e) => updateName(e.target.value)}
-        />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1 }}>
+          <span
+            className="drag-handle"
+            style={{
+              cursor: draggable ? 'grab' : 'default',
+              color: '#c0c4cc',
+              fontSize: '18px',
+              userSelect: 'none',
+            }}
+            title="拖拽排序"
+          >
+            ⋮⋮
+          </span>
+          <input
+            type="text"
+            className="rule-name-input"
+            placeholder={`规则 ${index + 1}：请输入规则名称`}
+            value={rule.name}
+            onChange={(e) => updateName(e.target.value)}
+          />
+        </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div className="rule-priority">
             <span>优先级:</span>
