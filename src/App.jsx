@@ -1,0 +1,274 @@
+import React, { useState, useEffect } from 'react'
+import RuleEditor from './RuleEditor.jsx'
+import TestPanel from './TestPanel.jsx'
+import SimulationResult from './SimulationResult.jsx'
+import { runSimulation } from './ruleEngine'
+import { getDrafts, saveDraft, deleteDraft, loadDraft, updateDraft, formatTime } from './draftStorage'
+
+function createDefaultRule(index) {
+  return {
+    id: Date.now().toString() + index + Math.random(),
+    name: `审批规则 ${index + 1}`,
+    priority: index,
+    conditionGroups: [
+      {
+        id: Date.now().toString() + index + '-g1',
+        logic: 'AND',
+        conditions: [
+          {
+            id: Date.now().toString() + index + '-c1',
+            field: 'amount',
+            operator: 'gt',
+            value: '1000',
+          },
+        ],
+      },
+    ],
+    action: {
+      type: 'escalate',
+      approvalLevel: 'level2',
+    },
+  }
+}
+
+const DEFAULT_TEST_DATA = {
+  amount: 5000,
+  department: 'tech',
+  applicant: '张三',
+  leaveDays: 3,
+  leaveType: 'annual',
+  projectLevel: 'A',
+  isOverseas: false,
+  expenseType: 'travel',
+}
+
+export default function App() {
+  const [rules, setRules] = useState([
+    createDefaultRule(0),
+  ])
+  const [testData, setTestData] = useState(DEFAULT_TEST_DATA)
+  const [simulationResult, setSimulationResult] = useState(null)
+  const [drafts, setDrafts] = useState([])
+  const [showSaveModal, setShowSaveModal] = useState(false)
+  const [draftName, setDraftName] = useState('')
+  const [currentDraftId, setCurrentDraftId] = useState(null)
+
+  useEffect(() => {
+    setDrafts(getDrafts())
+  }, [])
+
+  const addRule = () => {
+    const newRule = createDefaultRule(rules.length)
+    setRules([...rules, newRule])
+  }
+
+  const updateRule = (ruleId, updates) => {
+    const newRules = rules.map(r =>
+      r.id === ruleId ? { ...r, ...updates } : r
+    )
+    setRules(newRules)
+    setSimulationResult(null)
+  }
+
+  const removeRule = (ruleId) => {
+    if (rules.length <= 1) return
+    setRules(rules.filter(r => r.id !== ruleId))
+    setSimulationResult(null)
+  }
+
+  const handleTestDataChange = (data) => {
+    setTestData(data)
+    setSimulationResult(null)
+  }
+
+  const handleRunSimulation = () => {
+    const result = runSimulation(rules, testData)
+    setSimulationResult(result)
+  }
+
+  const handleSaveDraft = () => {
+    setDraftName(currentDraftId ? getDraftName() : '')
+    setShowSaveModal(true)
+  }
+
+  const getDraftName = () => {
+    const draft = drafts.find(d => d.id === currentDraftId)
+    return draft ? draft.name : ''
+  }
+
+  const confirmSaveDraft = () => {
+    if (!draftName.trim()) {
+      alert('请输入草稿名称')
+      return
+    }
+    if (currentDraftId) {
+      updateDraft(currentDraftId, draftName.trim(), rules, testData)
+    } else {
+      saveDraft(draftName.trim(), rules, testData)
+    }
+    setDrafts(getDrafts())
+    setShowSaveModal(false)
+    alert('草稿保存成功')
+  }
+
+  const handleLoadDraft = (draftId) => {
+    const draft = loadDraft(draftId)
+    if (draft) {
+      setRules(draft.rules)
+      setTestData(draft.testData)
+      setCurrentDraftId(draftId)
+      setSimulationResult(null)
+      alert(`已加载草稿：${draft.name}`)
+    }
+  }
+
+  const handleDeleteDraft = (draftId, e) => {
+    e.stopPropagation()
+    if (confirm('确定要删除这个草稿吗？')) {
+      deleteDraft(draftId)
+      setDrafts(getDrafts())
+      if (currentDraftId === draftId) {
+        setCurrentDraftId(null)
+      }
+    }
+  }
+
+  const handleNewDraft = () => {
+    setRules([createDefaultRule(0)])
+    setTestData(DEFAULT_TEST_DATA)
+    setCurrentDraftId(null)
+    setSimulationResult(null)
+  }
+
+  return (
+    <div className="app">
+      <header className="app-header">
+        <div>
+          <h1>审批规则模拟器</h1>
+          <div className="subtitle">配置审批规则条件，模拟测试数据，预览命中结果</div>
+        </div>
+        <div className="toolbar">
+          <button className="btn" onClick={handleNewDraft}>
+            新建
+          </button>
+          <button className="btn btn-primary" onClick={handleSaveDraft}>
+            保存草稿
+          </button>
+        </div>
+      </header>
+
+      <div className="main-layout">
+        <div>
+          <div className="card">
+            <div className="card-title">
+              <span className="icon"></span>
+              规则配置
+              <span style={{ marginLeft: '8px', color: '#909399', fontSize: '13px', fontWeight: 'normal' }}>
+                （按优先级顺序执行，先命中的规则生效）
+              </span>
+            </div>
+
+            {rules.map((rule, idx) => (
+              <RuleEditor
+                key={rule.id}
+                rule={rule}
+                index={idx}
+                canRemove={rules.length > 1}
+                onUpdate={(updates) => updateRule(rule.id, updates)}
+                onRemove={() => removeRule(rule.id)}
+              />
+            ))}
+
+            <button
+              className="btn"
+              style={{ marginTop: '12px', width: '100%', padding: '10px' }}
+              onClick={addRule}
+            >
+              + 添加规则
+            </button>
+          </div>
+
+          <div className="card draft-section">
+            <div className="card-title">
+              <span className="icon"></span>
+              我的草稿
+              <span style={{ marginLeft: '8px', color: '#909399', fontSize: '13px', fontWeight: 'normal' }}>
+                （{drafts.length} 个）
+              </span>
+            </div>
+
+            {drafts.length === 0 ? (
+              <div className="empty-tip">暂无草稿，点击「保存草稿」创建</div>
+            ) : (
+              <div className="draft-list">
+                {drafts.map(draft => (
+                  <div
+                    key={draft.id}
+                    className="draft-item"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => handleLoadDraft(draft.id)}
+                  >
+                    <div className="draft-item-info">
+                      <div className="draft-item-name">{draft.name}</div>
+                      <div className="draft-item-time">
+                        更新于 {formatTime(draft.updatedAt)}
+                      </div>
+                    </div>
+                    <div className="draft-item-actions">
+                      <button
+                        className="btn btn-text btn-sm"
+                        onClick={(e) => handleDeleteDraft(draft.id, e)}
+                      >
+                        删除
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="test-panel">
+          <TestPanel testData={testData} onUpdate={handleTestDataChange} />
+
+          <button
+            className="btn btn-success run-btn"
+            onClick={handleRunSimulation}
+          >
+            ▶ 开始试算
+          </button>
+
+          <SimulationResult result={simulationResult} />
+        </div>
+      </div>
+
+      {showSaveModal && (
+        <div className="draft-modal-backdrop" onClick={() => setShowSaveModal(false)}>
+          <div className="draft-modal" onClick={(e) => e.stopPropagation()}>
+            <h3>{currentDraftId ? '更新草稿' : '保存草稿'}</h3>
+            <div className="form-group">
+              <label className="form-label">草稿名称</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="请输入草稿名称"
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                autoFocus
+              />
+            </div>
+            <div className="draft-modal-footer">
+              <button className="btn" onClick={() => setShowSaveModal(false)}>
+                取消
+              </button>
+              <button className="btn btn-primary" onClick={confirmSaveDraft}>
+                确定
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
